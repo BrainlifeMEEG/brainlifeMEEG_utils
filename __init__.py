@@ -4,7 +4,7 @@ Brainlife.io MNE Apps Shared Utilities
 This package contains shared utility functions for Brainlife.io neuroimaging apps.
 """
 
-from .config_utils import convert_parameters_to_None, define_kwargs, load_config, get_inputs_names
+from .config_utils import convert_parameters_to_None, define_kwargs, load_config, get_inputs_names, require_config_keys
 from .file_utils import read_optional_files, copy_optional_files, ensure_output_dirs
 from .data_utils import update_data_info_bads, validate_input_data, get_channel_types_summary
 from .report_utils import (
@@ -24,6 +24,7 @@ __all__ = [
     "define_kwargs",
     "load_config",
     "get_inputs_names",
+    "require_config_keys",
     "read_optional_files",
     "copy_optional_files", 
     "ensure_output_dirs",

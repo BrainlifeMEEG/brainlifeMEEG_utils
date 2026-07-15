@@ -3,6 +3,9 @@ Configuration utilities for Brainlife.io apps.
 """
 
 import json
+import sys
+
+from .report_utils import add_info_to_product, create_product_json
 
 
 def convert_parameters_to_None(config):
@@ -68,6 +71,40 @@ def load_config(config_path='config.json'):
     config = define_kwargs(config)
     
     return config
+
+def require_config_keys(config, keys):
+    """Ensure required config keys are present and non-None, or exit cleanly.
+
+    Missing or None-valued required keys are common config bugs (typo'd key
+    name, an optional-looking UI field that's actually required). Rather than
+    letting a bare `config['key']` raise an uncaught KeyError, this writes a
+    warning to product.json and exits so the failure is visible on
+    Brainlife.io instead of showing up only in a stack trace in the logs.
+
+    Parameters
+    ----------
+    config : dict
+        The loaded configuration dictionary (as returned by load_config()).
+    keys : list of str
+        Config keys that must be present and not None.
+
+    Raises
+    ------
+    SystemExit
+        If any key in `keys` is missing or None. Writes product.json with an
+        'error' message before exiting.
+    """
+    missing = [k for k in keys if config.get(k) is None]
+    if missing:
+        product_items = []
+        add_info_to_product(
+            product_items,
+            f"Missing required config parameter(s): {', '.join(missing)}",
+            'error'
+        )
+        create_product_json(product_items)
+        sys.exit(1)
+
 
 def get_inputs_names(config_path='config.json'):
     """Extract input identifiers (tags and datatype_tags) from config file.
