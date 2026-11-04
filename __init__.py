@@ -18,6 +18,7 @@ from .report_utils import (
 )
 from .plot_utils import setup_matplotlib_backend, save_plot_to_base64, save_figure_with_base64, create_standard_plot_layout
 from .viz3d_utils import setup_offscreen_3d_backend
+from .table_utils import get_input_identities, match_filters, validate_filters
 
 __version__ = "1.0.0"
 __all__ = [
@@ -43,5 +44,8 @@ __all__ = [
     "save_plot_to_base64",
     "save_figure_with_base64",
     "create_standard_plot_layout",
-    "setup_offscreen_3d_backend"
+    "setup_offscreen_3d_backend",
+    "get_input_identities",
+    "match_filters",
+    "validate_filters"
 ]
