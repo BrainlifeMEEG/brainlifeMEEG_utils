@@ -32,7 +32,16 @@ def test_subject_forms_match(cell):
     assert tu.match_filters({'subject': cell}, ident(subject='01'))[0]
 
 
-@pytest.mark.parametrize('cell', ['02', '2', '1?', 're:0[23]', 'sub-1'])
+@pytest.mark.parametrize('field, stored, cell', [
+    ('run', '1', '01'), ('run', '1', '001'), ('run', '01', '1'), ('run', 'run-01', '1'), ('run', '1', 'run-01'),
+    ('subject', '1', '01'), ('subject', 'sub-01', '1'), ('subject', '01', 'sub-1'),
+    ('session', '1', '01'), ('session', 'ses-01', 'ses-1'),
+])
+def test_plain_values_are_normalised_on_both_sides(field, stored, cell):
+    assert tu.match_filters({field: cell}, ident(**{field: stored}))[0]
+
+
+@pytest.mark.parametrize('cell', ['02', '2', '1?', 're:0[23]', 'sub-11', 'run-1'])
 def test_subject_forms_do_not_match(cell):
     assert not tu.match_filters({'subject': cell}, ident(subject='01'))[0]
 

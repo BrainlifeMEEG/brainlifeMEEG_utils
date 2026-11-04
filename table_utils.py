@@ -22,8 +22,10 @@ an exact match) or, when it starts with ``re:``, a Python regular expression tha
 must match the whole value. A blank cell or ``*`` means "any" (the field is then not
 even required to be known).
 
-``subject`` / ``session`` / ``task`` / ``run`` values are tried in several forms so
-that ``1``, ``01`` and ``sub-01`` all match subject ``01``. ``tag`` is a
+``subject`` / ``session`` / ``task`` / ``run``: a plain value is compared after
+normalising both sides (BIDS prefix stripped, leading zeros dropped from digit
+strings), so ``1``, ``01`` and ``sub-01`` all match subject ``01`` and vice versa.
+Wildcards and regexes are tried against several forms of the input's value. ``tag`` is a
 ``;``-separated list; every entry must match at least one of the input's tags or
 datatype tags, ignoring case.
 """
@@ -138,6 +140,21 @@ def _compile_entry(entry, ignore_case):
     return lambda value: fnmatch.fnmatchcase(value, entry)
 
 
+def _normalize(field, value):
+    """Canonical form of an identity value: BIDS prefix stripped, digit strings without leading zeros."""
+    value = str(value).strip()
+    prefix = _BIDS_PREFIX.get(field, '')
+    if prefix and value.startswith(prefix):
+        value = value[len(prefix):]
+    return str(int(value)) if value.isdigit() else value
+
+
+def _is_literal(entry):
+    """True for a plain value: neither a ``re:`` regex nor containing wildcard characters."""
+    entry = entry.strip()
+    return not entry.startswith('re:') and not any(c in entry for c in '*?[')
+
+
 def _candidate_forms(field, value):
     """Forms under which an identity value is compared (as-is, unprefixed, no leading zeros, prefixed)."""
     value = str(value)
@@ -212,6 +229,11 @@ def match_filters(filters, identity):
         if value is None:
             unknown.append(field)
             matched = False
+            continue
+        if field in IDENTITY_FIELDS and _is_literal(str(cell)):
+            # Plain values are compared normalised on both sides, so run 1 == 01 == run-01
+            if _normalize(field, cell) != _normalize(field, value):
+                matched = False
             continue
         forms = _candidate_forms(field, value) if field in IDENTITY_FIELDS else {str(value)}
         matcher = _compile_entry(str(cell), False)
