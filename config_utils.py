@@ -92,17 +92,16 @@ def require_config_keys(config, keys):
     ------
     SystemExit
         If any key in `keys` is missing or None. Writes product.json with an
-        'error' message before exiting.
+        'error' message, prints the same message to stderr (the job's .err
+        file, where a failed job is looked at first) and exits with status 1.
     """
     missing = [k for k in keys if config.get(k) is None]
     if missing:
+        message = f"Missing required config parameter(s): {', '.join(missing)}"
         product_items = []
-        add_info_to_product(
-            product_items,
-            f"Missing required config parameter(s): {', '.join(missing)}",
-            'error'
-        )
+        add_info_to_product(product_items, message, 'error')
         create_product_json(product_items)
+        print(f"ERROR: {message}", file=sys.stderr, flush=True)
         sys.exit(1)
 
 
