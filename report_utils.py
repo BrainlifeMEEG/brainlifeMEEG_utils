@@ -10,14 +10,65 @@ Supported item types:
     - plotly: Interactive Plotly plots with data and layout
 """
 
-import json
 import base64
+import io
+import json
 import os
+import sys
 
 
 # Allowed message types in product.json
 ALLOWED_MESSAGE_TYPES = {'info', 'warning', 'error', 'danger', 'success'}
 ALLOWED_ITEM_TYPES = ALLOWED_MESSAGE_TYPES | {'image/png', 'plotly'}
+
+# Images embedded in product.json are for the screen, not for inspection: files
+# in out_figs/ stay full resolution, the embedded copy is at most this wide (px).
+PRODUCT_IMAGE_MAX_WIDTH = 900
+# brainlife.io rejects a product.json over 1 MB; stay clear of it.
+PRODUCT_JSON_MAX_BYTES = 900_000
+# create_product_json never shrinks an image below this width (px).
+_MIN_IMAGE_WIDTH = 300
+_SHRINK_FACTOR = 0.75
+
+
+def _resize_png_base64(base64_str, max_width):
+    """Return the base64 PNG downscaled to at most ``max_width`` pixels wide.
+
+    Never upscales: an image already narrow enough is returned unchanged,
+    unless it carries an alpha channel that is fully opaque (as matplotlib
+    writes), which is dropped losslessly. Aspect ratio and real transparency
+    are preserved.
+
+    Raises
+    ------
+    ValueError
+        If ``base64_str`` is not a decodable image.
+    """
+    from PIL import Image
+
+    try:
+        data = base64.b64decode(base64_str, validate=True)
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+            image = img
+            changed = False
+            if image.mode not in ('RGB', 'RGBA', 'L', 'LA'):
+                image = image.convert('RGBA')
+                changed = True
+            if image.mode in ('RGBA', 'LA') and image.getchannel('A').getextrema() == (255, 255):
+                image = image.convert('RGB' if image.mode == 'RGBA' else 'L')
+                changed = True
+            if image.width > max_width:
+                height = max(1, round(image.height * max_width / image.width))
+                image = image.resize((max_width, height), Image.LANCZOS)
+                changed = True
+            if not changed:
+                return base64_str
+            buffer = io.BytesIO()
+            image.save(buffer, format='PNG', optimize=True)
+    except Exception as e:
+        raise ValueError(f"Could not decode image as PNG: {e}")
+    return base64.b64encode(buffer.getvalue()).decode('utf-8')
 
 
 def _validate_message_item(item):
@@ -234,18 +285,61 @@ def create_product_json(items, output_path='product.json', unstructured_data=Non
             raise ValueError(f"Invalid item at index {i}: {str(e)}")
     
     # Build product data
+    items = _fit_images_to_size(items, unstructured_data)
     product_data = {'brainlife': items}
-    
+
     # Add unstructured data at root level if provided
     if unstructured_data:
         product_data.update(unstructured_data)
-    
+
     # Write to file
     try:
         with open(output_path, 'w') as outfile:
             json.dump(product_data, outfile, indent=2)
     except IOError as e:
         raise IOError(f"Failed to write product.json to {output_path}: {str(e)}")
+
+
+def _product_size(items, unstructured_data):
+    """Size in bytes of the product.json built from ``items``."""
+    product_data = {'brainlife': items}
+    if unstructured_data:
+        product_data.update(unstructured_data)
+    return len(json.dumps(product_data, indent=2).encode('utf-8'))
+
+
+def _fit_images_to_size(items, unstructured_data, max_bytes=PRODUCT_JSON_MAX_BYTES):
+    """Return ``items`` with images shrunk, if needed, so product.json fits ``max_bytes``.
+
+    First every image is downscaled step by step (down to ``_MIN_IMAGE_WIDTH``
+    px wide); if that is not enough, the largest images are left out and a
+    warning item names them. The caller's items are not modified.
+    """
+    if _product_size(items, unstructured_data) <= max_bytes:
+        return items
+    items = [dict(item) for item in items]
+    images = [item for item in items if item['type'] == 'image/png']
+
+    width = PRODUCT_IMAGE_MAX_WIDTH
+    while _product_size(items, unstructured_data) > max_bytes and width > _MIN_IMAGE_WIDTH:
+        width = max(_MIN_IMAGE_WIDTH, int(width * _SHRINK_FACTOR))
+        for item in images:
+            item['base64'] = _resize_png_base64(item['base64'], width)
+        print(f"product.json: images reduced to at most {width} px wide to stay under "
+              f"{max_bytes} bytes", file=sys.stderr)
+
+    omitted = []
+    while _product_size(items, unstructured_data) > max_bytes and images:
+        largest = max(images, key=lambda item: len(item['base64']))
+        images.remove(largest)
+        items.remove(largest)
+        omitted.append(largest['name'])
+    if omitted:
+        message = ("Images left out of product.json to stay under its size limit "
+                   f"(they are in out_figs/): {', '.join(omitted)}")
+        print(f"product.json: {message}", file=sys.stderr)
+        items.append({'type': 'warning', 'msg': message})
+    return items
 
 
 def add_raw_info_to_product(items_list, raw):
@@ -317,10 +411,13 @@ def add_raw_info_to_product(items_list, raw):
 
 def add_image_to_product(images_list, name, base64_data=None, filepath=None):
     """Add a PNG image to the product list.
-    
+
     Adds a base64-encoded PNG image to the product items list for visualization
-    in the Brainlife.io interface.
-    
+    in the Brainlife.io interface. The embedded copy is downscaled to at most
+    ``PRODUCT_IMAGE_MAX_WIDTH`` pixels wide (never upscaled), whatever the
+    resolution of the source: keep the full-resolution figure on disk (e.g. in
+    ``out_figs/``) and pass its path.
+
     Parameters
     ----------
     images_list : list
@@ -330,13 +427,14 @@ def add_image_to_product(images_list, name, base64_data=None, filepath=None):
     base64_data : str, optional
         Base64 encoded image data. Either this or filepath must be provided.
     filepath : str, optional
-        Path to image file (will be converted to base64). Either this or 
+        Path to image file (will be converted to base64). Either this or
         base64_data must be provided.
-        
+
     Raises
     ------
     ValueError
-        If neither base64_data nor filepath is provided.
+        If neither base64_data nor filepath is provided, or the image cannot
+        be decoded.
     FileNotFoundError
         If filepath is provided but the file does not exist.
     """
@@ -356,7 +454,10 @@ def add_image_to_product(images_list, name, base64_data=None, filepath=None):
     # Validate name is a string
     if not isinstance(name, str):
         raise ValueError("name must be a string")
-    
+
+    # Screen resolution only: the full-resolution file stays on disk
+    base64_data = _resize_png_base64(base64_data, PRODUCT_IMAGE_MAX_WIDTH)
+
     # Create and validate item
     item = {
         'type': 'image/png',
@@ -518,7 +619,7 @@ def plot_digitized_head_points_3d(raw, items_list=None, output_dir='out_figs'):
     Returns
     -------
     str or None
-        Base64 encoded image string if successful, None otherwise.
+        Path of the saved full-resolution figure if successful, None otherwise.
     """
     import mne
     import numpy as np
@@ -558,19 +659,18 @@ def plot_digitized_head_points_3d(raw, items_list=None, output_dir='out_figs'):
         ax.legend()
         fig.tight_layout()
         
-        # Save and convert to base64
+        # Save full resolution; the product.json copy is downscaled on its own
         os.makedirs(output_dir, exist_ok=True)
-        from .plot_utils import save_figure_with_base64
-        
         filepath = os.path.join(output_dir, 'digitized_head_points_3d.png')
-        img_base64 = save_figure_with_base64(fig, filepath, dpi_file=150, dpi_base64=80)
-        
+        fig.savefig(filepath, bbox_inches='tight', dpi=150)
+        plt.close(fig)
+
         # Add to product items if list provided
         if items_list is not None:
-            add_image_to_product(items_list, 'Digitized Head Points (3D)', 
-                               base64_data=img_base64)
-        
-        return img_base64
+            add_image_to_product(items_list, 'Digitized Head Points (3D)',
+                                 filepath=filepath)
+
+        return filepath
         
     except Exception as e:
         if items_list is not None:

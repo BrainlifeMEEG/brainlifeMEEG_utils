@@ -159,18 +159,6 @@ Matplotlib setup and figure utilities.
   - Required for HPC and Docker container environments
   - Call at application start
 
-- **`save_plot_to_base64(fig, close_fig=True, dpi=100)`** - Convert figure to base64
-  - Encodes matplotlib figure as base64 PNG
-  - Useful for embedding in reports
-  - Parameters:
-    - `dpi`: resolution (lower = smaller file size)
-    - `close_fig`: whether to close figure after conversion
-
-- **`save_figure_with_base64(fig, filepath, close_fig=True, dpi_file=150, dpi_base64=100)`** - Save figure and get base64
-  - Saves figure to file at high resolution (default 150 dpi)
-  - Returns base64 encoded version at lower resolution (default 100 dpi)
-  - Efficient for both file storage and web display
-
 - **`create_standard_plot_layout(title, xlabel, ylabel, figsize=(12, 6))`** - Create standard plot
   - Returns pre-configured matplotlib figure and axes
   - Consistent styling across apps
@@ -178,7 +166,7 @@ Matplotlib setup and figure utilities.
 #### Example
 
 ```python
-from brainlife_utils import setup_matplotlib_backend, save_figure_with_base64
+from brainlife_utils import setup_matplotlib_backend, add_image_to_product
 import matplotlib.pyplot as plt
 
 setup_matplotlib_backend()
@@ -187,7 +175,11 @@ fig, ax = plt.subplots(figsize=(12, 6))
 ax.plot([1, 2, 3], [1, 4, 9])
 ax.set_title('Example Plot')
 
-base64_img = save_figure_with_base64(fig, 'out_figs/plot.png')
+# Full resolution on disk; add_image_to_product embeds a screen-resolution copy
+fig.savefig('out_figs/plot.png', dpi=150, bbox_inches='tight')
+plt.close(fig)
+product_items = []
+add_image_to_product(product_items, 'Example plot', filepath='out_figs/plot.png')
 ```
 
 ### report_utils.py
@@ -196,20 +188,19 @@ Report generation and product.json management.
 
 #### Functions
 
-- **`create_product_json(filepath='product.json')`** - Initialize product.json
-  - Creates empty Brainlife.io product file
-  - Sets up structure for Brainlife visualization
-  - Call once at the start of output generation
+- **`create_product_json(items, output_path='product.json', unstructured_data=None)`** - Write product.json
+  - Validates every item in the `product_items` list and writes the file; call it once, after all `add_*_to_product` calls
+  - Keeps the file under brainlife.io's 1 MB limit (`PRODUCT_JSON_MAX_BYTES`): if needed it shrinks all images step by step, and as a last resort leaves out the largest ones with a warning item
 
-- **`add_info_to_product(message, msg_type='info', filepath='product.json')`** - Add text message
-  - Adds status/info messages to product.json
+- **`add_info_to_product(items_list, message, msg_type='info')`** - Add text message
+  - Adds status/info messages to the `product_items` list
   - Types: `'info'`, `'success'`, `'warning'`, `'error'`, `'danger'`
-  - Example: `add_info_to_product('Processed 100 epochs', 'success')`
+  - Example: `add_info_to_product(product_items, 'Processed 100 epochs', 'success')`
 
-- **`add_image_to_product(filepath, title, description='', filepath_json='product.json')`** - Add figure
-  - Adds PNG image with title to product.json
-  - Automatically encodes image as base64
-  - Example: `add_image_to_product('out_figs/plot.png', 'ICA Components')`
+- **`add_image_to_product(images_list, name, base64_data=None, filepath=None)`** - Add figure
+  - Embeds a PNG, from `filepath` or from `base64_data`
+  - The embedded copy is at most `PRODUCT_IMAGE_MAX_WIDTH` (900) px wide, never upscaled: save figures at full resolution in `out_figs/` and pass their path, no per-figure dpi tuning needed
+  - Example: `add_image_to_product(product_items, 'ICA Components', filepath='out_figs/plot.png')`
 
 - **`add_raw_info_to_product(raw, filepath='product.json')`** - Add raw data metadata
   - Extracts and formats raw data information:

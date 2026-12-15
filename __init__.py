@@ -16,7 +16,7 @@ from .report_utils import (
     add_raw_info_to_product,
     plot_digitized_head_points_3d
 )
-from .plot_utils import setup_matplotlib_backend, save_plot_to_base64, save_figure_with_base64, create_standard_plot_layout
+from .plot_utils import setup_matplotlib_backend, create_standard_plot_layout
 from .viz3d_utils import setup_offscreen_3d_backend
 from .table_utils import get_input_identities, match_filters, validate_filters
 
@@ -41,8 +41,6 @@ __all__ = [
     "add_raw_info_to_product",
     "plot_digitized_head_points_3d",
     "setup_matplotlib_backend",
-    "save_plot_to_base64",
-    "save_figure_with_base64",
     "create_standard_plot_layout",
     "setup_offscreen_3d_backend",
     "get_input_identities",
