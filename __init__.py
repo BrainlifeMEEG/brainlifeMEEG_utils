@@ -12,6 +12,8 @@ from .report_utils import (
     create_product_json, 
     add_image_to_product, 
     add_info_to_product,
+    exit_with_error,
+    warnings_to_product,
     add_plotly_to_product,
     add_raw_info_to_product,
     plot_digitized_head_points_3d
@@ -37,6 +39,8 @@ __all__ = [
     "create_product_json",
     "add_image_to_product",
     "add_info_to_product",
+    "exit_with_error",
+    "warnings_to_product",
     "add_plotly_to_product",
     "add_raw_info_to_product",
     "plot_digitized_head_points_3d",

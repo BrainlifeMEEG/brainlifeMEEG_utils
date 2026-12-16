@@ -99,9 +99,8 @@ def require_config_keys(config, keys):
     if missing:
         message = f"Missing required config parameter(s): {', '.join(missing)}"
         product_items = []
-        add_info_to_product(product_items, message, 'error')
+        add_info_to_product(product_items, message, 'error')   # also prints to stderr
         create_product_json(product_items)
-        print(f"ERROR: {message}", file=sys.stderr, flush=True)
         sys.exit(1)
 
 

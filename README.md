@@ -192,10 +192,19 @@ Report generation and product.json management.
   - Validates every item in the `product_items` list and writes the file; call it once, after all `add_*_to_product` calls
   - Keeps the file under brainlife.io's 1 MB limit (`PRODUCT_JSON_MAX_BYTES`): if needed it shrinks all images step by step, and as a last resort leaves out the largest ones with a warning item
 
-- **`add_info_to_product(items_list, message, msg_type='info')`** - Add text message
+- **`add_info_to_product(items_list, message, msg_type='info', echo=True)`** - Add text message
   - Adds status/info messages to the `product_items` list
   - Types: `'info'`, `'success'`, `'warning'`, `'error'`, `'danger'`
+  - `'warning'` is also printed to stderr as `WARNING: <message>`, `'error'`/`'danger'` as `ERROR: <message>`, so it reaches the job's `.err` file; don't print it again yourself
   - Example: `add_info_to_product(product_items, 'Processed 100 epochs', 'success')`
+
+- **`exit_with_error(items_list, message)`** - Fail the app
+  - Adds an `'error'` item (printed to stderr), writes product.json and exits with status 1, so the task is marked failed
+  - Use it for an invalid parameter or a failed processing step; never fall back silently to a default or to doing nothing
+
+- **`warnings_to_product(items_list, prefix='')`** - Context manager
+  - Python warnings raised inside the block (e.g. MNE's "filter_length is longer than the signal, distortion is likely") are printed to stderr as usual and each distinct one is added once as a `'warning'` item
+  - Example: `with warnings_to_product(product_items): epochs.filter(1, 40)`
 
 - **`add_image_to_product(images_list, name, base64_data=None, filepath=None)`** - Add figure
   - Embeds a PNG, from `filepath` or from `base64_data`

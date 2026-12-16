@@ -23,7 +23,7 @@ def test_missing_keys_exit_with_the_message_on_stderr_and_in_product_json(tmp_pa
     assert exit_info.value.code == 1
     captured = capfd.readouterr()
     message = 'Missing required config parameter(s): b, c'
-    assert f'ERROR: {message}' in captured.err
+    assert captured.err.count(f'ERROR: {message}') == 1
     assert message not in captured.out
     items = json.loads((tmp_path / 'product.json').read_text())['brainlife']
     assert [(i['type'], i['msg']) for i in items] == [('error', message)]

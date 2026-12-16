@@ -20,6 +20,7 @@ import sys
 # Allowed message types in product.json
 ALLOWED_MESSAGE_TYPES = {'info', 'warning', 'error', 'danger', 'success'}
 ALLOWED_ITEM_TYPES = ALLOWED_MESSAGE_TYPES | {'image/png', 'plotly'}
+_STDERR_PREFIX = {'warning': 'WARNING', 'error': 'ERROR', 'danger': 'ERROR'}
 
 # Images embedded in product.json are for the screen, not for inspection: files
 # in out_figs/ stay full resolution, the embedded copy is at most this wide (px).
@@ -473,7 +474,7 @@ def add_image_to_product(images_list, name, base64_data=None, filepath=None):
     images_list.append(item)
 
 
-def add_info_to_product(items_list, message, msg_type='info'):
+def add_info_to_product(items_list, message, msg_type='info', echo=True):
     """Add an info/warning/error message to the product list.
     
     Adds a text message to the product items list for display in the 
@@ -488,6 +489,10 @@ def add_info_to_product(items_list, message, msg_type='info'):
     msg_type : str
         Type of message: 'info', 'warning', 'error', 'danger', or 'success'.
         Default: 'info'
+        echo : bool
+        Also print 'warning' messages as ``WARNING: <message>`` and
+        'error'/'danger' messages as ``ERROR: <message>`` to stderr (the job's
+        .err file). Default True; do not print the same message yourself.
         
     Raises
     ------
@@ -514,7 +519,71 @@ def add_info_to_product(items_list, message, msg_type='info'):
         raise ValueError(f"Invalid message item: {str(e)}")
     
     items_list.append(item)
+    # A warning or an error must also reach the job's .err file: product.json is
+    # only shown once the task is over, and a message that lives there alone is
+    # easy to miss (no silent errors).
+    if echo and msg_type in _STDERR_PREFIX:
+        print(f"{_STDERR_PREFIX[msg_type]}: {message}", file=sys.stderr, flush=True)
 
+
+
+def exit_with_error(items_list, message):
+    """Report a fatal error and stop the app.
+
+    Adds an 'error' item (also printed to stderr as ``ERROR: <message>``),
+    writes product.json with everything gathered so far and exits with status 1,
+    so the task is marked failed. Use it whenever the app cannot produce a
+    correct output: an invalid parameter or a failed processing step must never
+    fall back silently to a default or to doing nothing.
+
+    Parameters
+    ----------
+    items_list : list
+        The app's product_items accumulator.
+    message : str
+        What went wrong, and if possible what to change.
+    """
+    add_info_to_product(items_list, message, 'error')
+    create_product_json(items_list)
+    sys.exit(1)
+
+
+class warnings_to_product:
+    """Context manager: report Python warnings raised inside it in product.json.
+
+    Warnings raised by MNE or numpy inside the block (e.g. "filter_length is
+    longer than the signal, distortion is likely") normally reach only the .err
+    file. Each distinct one is printed to stderr as usual and added once to
+    ``items_list`` as a 'warning' item, so it is visible on brainlife.io too.
+
+    Example
+    -------
+    >>> with warnings_to_product(product_items):
+    ...     raw.filter(l_freq, h_freq)
+    """
+
+    def __init__(self, items_list, prefix=''):
+        self.items_list = items_list
+        self.prefix = prefix
+
+    def __enter__(self):
+        import warnings
+        self._ctx = warnings.catch_warnings(record=True)
+        self._records = self._ctx.__enter__()
+        warnings.simplefilter('always')
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        records = list(self._records)
+        self._ctx.__exit__(exc_type, exc, tb)
+        seen = set()
+        for w in records:
+            text = f"{w.category.__name__}: {w.message}"
+            if text in seen:
+                continue
+            seen.add(text)
+            add_info_to_product(self.items_list, f"{self.prefix}{text}", 'warning')
+        return False
 
 def add_plotly_to_product(items_list, name, data, layout):
     """Add a Plotly plot to the product list.
@@ -593,8 +662,10 @@ def create_mne_report_with_data(data, title='MNE Report', **kwargs):
     if hasattr(data, 'plot_psd'):
         try:
             report.add_raw(data, title=f'{type(data).__name__} data', psd=True)
-        except Exception:
-            # Fallback if add_raw fails
+        except Exception as e:
+            # Fallback if add_raw fails; say so instead of hiding it
+            print(f"WARNING: report.add_raw failed, showing data info only: {e}",
+                  file=sys.stderr, flush=True)
             report.add_html(title='Data Info', html=f'<pre>{str(data.info)}</pre>')
     
     return report
@@ -649,8 +720,9 @@ def plot_digitized_head_points_3d(raw, items_list=None, output_dir='out_figs'):
             if positions is not None and np.any(~np.isnan(positions)):
                 ax.scatter(positions[:, 0], positions[:, 1], positions[:, 2],
                           c='blue', marker='^', s=50, alpha=0.6, label='Electrodes')
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"WARNING: electrode positions not drawn on the head-point plot: {e}",
+                  file=sys.stderr, flush=True)
         
         ax.set_xlabel('X (m)')
         ax.set_ylabel('Y (m)')
